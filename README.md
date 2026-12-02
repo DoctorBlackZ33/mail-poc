@@ -16,7 +16,7 @@ Requires Python 3.10+ and an inference server. No Python packages, containers, o
 )
 ```
 
-The examples are fictional. Expected answers: **14:25** and **Raum B-17**. Asking for the ferry fare should produce no answer: the mail does not give one.
+Expected answers: **14:25** and **Raum B-17**. Asking for the ferry fare should produce no answer: the mail does not give one.
 
 The server needs `/v1/embeddings`, `/v1/chat/completions`, and, when enabled, `/v1/rerank`. The default models are `mail-qwen3-embedding-0.6b`, `mail-gemma4-e4b`, and `mail-qwen3-reranker-0.6b`. Override via `MAIL_EMBED_MODEL`, `MAIL_CHAT_MODEL`, and `MAIL_RERANK_MODEL`. Set `MAIL_RERANK_MODEL=''` for cosine-only retrieval. Set `MAIL_API_KEY` for endpoints that require a bearer token. Use a new database after switching embedding models.
 

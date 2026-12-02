@@ -404,8 +404,8 @@ def iter_eml(paths: Iterable[Path]) -> Iterator[ParsedMessage]:
             print(f"warn: skipping {path}: {exc}", file=sys.stderr)
 
 
-# this is an example of how to send mails, this is pretty ugly and we want to do this differently but overall this should let
-# us interact with a mailserver so the llm answer can impersonate an account instead of being a chatbuddy
+# this is an example of how to read mails. it connects to an imap server and just pulls the mails from there instead of a folder
+# I dont know how imap works and i wont touch it, this is propably not the work i would do anyways :)
 def imap_messages(limit: int | None) -> Iterator[ParsedMessage]:
     """Read newest UIDs with SELECT readonly and BODY.PEEK; never flags or moves mail."""
     host = (os.environ.get("IMAP_HOST") or "").strip()
