@@ -1,80 +1,41 @@
-# mail-poc
+# Minimal mail Q&A
 
-Ask questions over a mailbox, get answers with clickable `date → mail` citations,
-and draft replies. Split-pane Streamlit UI, self-hosted, CPU-only embeddings.
+Ask questions over a directory of `.eml` files or an IMAP mailbox. Python reads the mail, sends text chunks to an embedding endpoint, and stores the chunks and vectors in SQLite. A question goes through cosine search, optional reranking, then a chat model that answers from the selected mail and names its sources.
 
-## Quick start
+## Try it
 
-```bash
-git clone https://github.com/DoctorBlackZ33/mail-poc.git
-cd mail-poc
-./install.sh
+Requires Python 3.10+ and an inference server. No Python packages, containers, or separate database. `MAIL_API_BASE` defaults to `http://127.0.0.1:9292/v1`; set it explicitly to use a server on another host.
+
+```sh
+(
+  export MAIL_API_BASE=http://100.91.220.80:9292/v1  # fictional demo only
+  python3 mail_qa.py --db demo.sqlite3 ingest examples/mail
+  python3 mail_qa.py --db demo.sqlite3 ask 'What is the corrected departure time of the Cedar ferry?'
+  python3 mail_qa.py --db demo.sqlite3 ask 'In welchem Raum ist der Reparaturtreff am Dienstag?'
+  python3 mail_qa.py --db demo.sqlite3 chat  # independent questions; Ctrl-D to exit
+)
 ```
 
-- UI: http://localhost:9001
-- Permalinks: http://localhost:9000/mail/<message_id>
+The examples are fictional. Expected answers: **14:25** and **Raum B-17**. Asking for the ferry fare should produce no answer: the mail does not give one.
 
-Optional chat model (any OpenAI-compatible endpoint):
+The server needs `/v1/embeddings`, `/v1/chat/completions`, and, when enabled, `/v1/rerank`. The default models are `mail-qwen3-embedding-0.6b`, `mail-gemma4-e4b`, and `mail-qwen3-reranker-0.6b`. Override via `MAIL_EMBED_MODEL`, `MAIL_CHAT_MODEL`, and `MAIL_RERANK_MODEL`. Set `MAIL_RERANK_MODEL=''` for cosine-only retrieval. Set `MAIL_API_KEY` for endpoints that require a bearer token. Use a new database after switching embedding models.
 
-```bash
-cp .env.example .env
-# set LLM_BASE_URL=http://host:8080/v1 and LLM_MODEL=<model-id>
-docker compose up -d ui
+## Use your own mail
+
+```sh
+python3 mail_qa.py --db local.sqlite3 ingest /path/to/eml-directory
 ```
 
-Without an LLM the UI still retrieves mail and renders a lexical answer plus the
-cited sources; drafts fall back to a skeleton.
+For IMAP over TLS, set `IMAP_HOST`, `IMAP_USER`, `IMAP_PASSWORD`, and optionally `IMAP_MAILBOX` (default `INBOX`). Start with a bounded read:
 
-## How it works
-
-1. `scripts/fetch-data.sh` downloads **MailEx** (Enron-derived, threaded) and
-   **OMQ** (German support mail) and normalizes every message to EML +
-   `data/manifest.jsonl`.
-2. `services/embed` runs **Qwen3-Embedding-0.6B** (Q8, CPU) via llama.cpp.
-   `scripts/build_vectors.py` embeds the corpus into `vectors/` (18 MB for 4.5k mails).
-3. `services/retrieval_local` fuses BM25 and cosine similarity (RRF) — no GPU,
-   no external vector database.
-4. `services/ui` shows chat on the left and a conventional mailbox on the right
-   (date, language, subject, message count; search, EN/DE filter, mixed sort).
-   Citations link to the mail permalink.
-
-The default build yields **4,503 messages / 2,127 threads** (3,876 EN, 627 DE).
-
-## Layout
-
-```
-install.sh                 corpus + vectors + stack
-docker-compose.yml         mail, embed, retrieval, ui (+ setup/profile services)
-services/mail/             corpus API, threads, permalinks, drafts
-services/retrieval_local/  BM25 + numpy vectors (self-contained)
-services/ui/               Streamlit UI
-scripts/                   fetch, normalize, vector build, export
-deploy/                    optional Onyx backend, llama.cpp compose, llama-swap example
+```sh
+python3 mail_qa.py --db local.sqlite3 ingest --imap --limit 20
 ```
 
-Optional:
+Ingest is read-only and skips already indexed messages. The SQLite file is a snapshot, not a mailbox sync; deleting a message from the mailbox does not remove it from the index. Attachments are not indexed. Search scans local vectors, so start small. Nothing sends or modifies mail. The database contains plaintext email, and your inference server receives the indexed text, queries, and selected evidence. Use a trusted endpoint and avoid sending private data to a shared test server.
 
-- `docker compose --profile proxy up -d` — Caddy on `:9080`, single origin for
-  `/` and `/mail/*`, basic-auth block ready in `Caddyfile.example`.
-- `deploy/onyx/` — Onyx + OpenSearch stack and the adapter in
-  `services/retrieval_onyx/` if you want a heavier ingestion/search backend.
-- `deploy/compose.rocm.yaml`, `deploy/compose.cuda.yaml`,
-  `deploy/llama-swap.example.yaml` — GPU serving pattern where llama-swap only
-  routes to dedicated per-model compose stacks.
+Already normalized MailEx and OMQ `.eml` files from the earlier PoC can be ingested directly. MailEx is Enron-derived and may contain personal data; its dates were synthesized. OMQ is German support mail under CC BY-NC-SA 4.0. Neither supplies question/answer gold labels. For evaluation, [ConcurrentQA](https://github.com/facebookresearch/concurrentqa) has English email-only questions with evidence, [CodE Alltag S](https://github.com/codealltag/CodEAlltag_pS) is German email to label yourself, and [Sinabis](https://huggingface.co/datasets/sinabis-group/sinabis-1k-synthetic-emails) provides fictional bilingual `.eml` files suitable for testing a shared endpoint.
 
-## Data and licensing
-
-| Source | What | Terms |
-|---|---|---|
-| [MailEx](https://github.com/youyou354/NLP_Mail_extraction) | 1.5k Enron threads | repo CC BY-SA 4.0; Enron-derived |
-| [Enron](https://www.cs.cmu.edu/~enron/) | original corpus | research release, no standard license, real PII |
-| [OMQ](https://gueneumann.github.io/resources/omqdata.html) | 627 German support mails | CC BY-NC-SA 4.0 |
-
-No corpus data is committed. Keep `data/` local; MailEx/Enron contain real
-personal data and must not be redistributed. MailEx ships no timestamps, so its
-dates are generated deterministically and marked `*` in the UI.
-
-## Stack
-
-Streamlit · FastAPI · Caddy (optional) · llama.cpp · Qwen3-Embedding-0.6B ·
-numpy + rank-bm25 · Docker Compose.
+```sh
+python3 -m unittest discover -s tests -v
+```
