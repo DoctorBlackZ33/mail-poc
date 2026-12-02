@@ -46,10 +46,13 @@ class CitationTests(unittest.TestCase):
         self.assertEqual(parse_model_answer(content, 2), ('They depart at 14:25.', [2]))
 
     def test_refuses_uncited_or_out_of_range_claim(self):
-        for sources in ([], [0], [3], [True]):
+        for sources in ([], [0], [3], [True], [[1]]):
             with self.subTest(sources=sources), self.assertRaises(MailQAError):
                 content = json.dumps({'answer': 'They depart at 14:25.', 'sources': sources})
                 parse_model_answer(content, 2)
 
     def test_abstention_produces_no_citations(self):
-        self.assertEqual(parse_model_answer('{"answer":null,"sources":[]}', 1), (None, []))
+        for sources in ([], [[1], [2], [3]]):
+            with self.subTest(sources=sources):
+                content = json.dumps({'answer': None, 'sources': sources})
+                self.assertEqual(parse_model_answer(content, 3), (None, []))

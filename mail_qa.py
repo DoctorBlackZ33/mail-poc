@@ -253,6 +253,8 @@ def parse_model_answer(
     if answer is not None and not isinstance(answer, str):
         raise MailQAError("chat model answer must be a string or null")
     answer = answer.strip() or None if isinstance(answer, str) else answer
+    if answer is None:
+        return None, []
     if not isinstance(value["sources"], list):
         raise MailQAError("chat model sources must be a list")
     sources: list[int] = []
@@ -267,8 +269,6 @@ def parse_model_answer(
             )
         if source not in sources:
             sources.append(source)
-    if answer is None:
-        return None, []
     if not sources:
         raise MailQAError("chat model returned an answer without citations")
     return answer, sources
