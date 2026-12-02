@@ -1,0 +1,16 @@
+Corpus attribution and license
+
+Source: Sinabis GmbH (sinabis-group), "Sinabis Oil - Synthetic Email Dataset (1k Emails)" (Sinabis 1K Synthetic Emails), release cb5225000e9afc08dbca839f7ecd768178be4ba8.
+Dataset page at this exact revision:
+https://huggingface.co/datasets/sinabis-group/sinabis-1k-synthetic-emails/tree/cb5225000e9afc08dbca839f7ecd768178be4ba8
+
+Source archives used:
+https://huggingface.co/datasets/sinabis-group/sinabis-1k-synthetic-emails/resolve/cb5225000e9afc08dbca839f7ecd768178be4ba8/Sinabis_1k_emails.zip
+https://huggingface.co/datasets/sinabis-group/sinabis-1k-synthetic-emails/resolve/cb5225000e9afc08dbca839f7ecd768178be4ba8/Sinabis_1k_emails_manifest.zip
+
+The upstream dataset card declares this dataset licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+Modification and selection: 300 source emails were selected by the manifest language labels: 150 English (en) and 150 German (de). Candidates were required to be at most 12 KiB and contain at least 200 non-whitespace characters of decoded plain-text body. Selection is deterministic: group candidates by language and case_id, sort cases by SHA-256 of "<revision>:<language>:<case_id>", sort each case's messages by position then file path, and take messages round-robin across cases. The required fire-drill email and refinery shift-plan email are included as the final two messages. The sequence is language-balanced, including the highest 20 messages (10 per language).
+
+The selected RFC 5322 messages were packaged as one mbox with Python's standard-library mailbox.mbox. Message subjects, Message-IDs, decoded bodies, and MIME structure are preserved; mbox envelope separators and required From-line escaping are added, and serialization can normalize line endings and header folding. No message text was rewritten. The upstream dataset describes its company, people, and events as fictional.

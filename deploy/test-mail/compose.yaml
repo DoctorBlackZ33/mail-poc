@@ -1,0 +1,13 @@
+name: mail-test-sandbox
+
+services:
+  imap:
+    image: dovecot/dovecot:2.4.3
+    ports:
+      - "127.0.0.1:993:31993/tcp"
+    volumes:
+      - ./.runtime/mail:/srv/vmail/benchmark:rw
+      - ./.runtime/certs:/etc/dovecot/ssl:ro
+      - ./auth.conf:/etc/dovecot/conf.d/auth.conf:ro
+      - ./test-mail.conf:/etc/dovecot/conf.d/99-test-mail.conf:ro
+      - ./benchmark-users:/etc/dovecot/benchmark-users:ro
