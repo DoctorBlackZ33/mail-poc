@@ -52,11 +52,11 @@ NO_GROUNDED = "No grounded answer: the retrieved mail does not contain enough ev
 # and does not use an extra service but just a simple file.
 #
 # The schema basically is 3 tables, once a source table for grounding that just maps an id to a content has and path so
-# we know when to recompute because of hash change and what chunk matches what mail via id and path. the rest is metadata like subject
+# we know when to recompute because of hash change (we just do a new entry, this entire script is never destructive) and what chunk matches what mail via id and path. the rest is metadata like subject
 # from address, when it was sent ect, the synthetic date is just placeholder as i dont have real data to work with and ofc the full text in body
 # That is basically an index of all mails we want to have
 #
-# Then there is a chunks table, This is what our processed data is, it says in id what it maps to in the sources table, has its own id
+# Then there is a chunks table, This is what our processed data is, it says in source_id what it maps to in the sources table, has its own id
 # and has a number of how far down in the email it is so we can fetch prior or later content for context
 # then we have the dim with is the dimension of the vector of floats we output, more on that later.
 #
@@ -136,7 +136,7 @@ def _api(path: str, payload: dict) -> dict:
 # This returns an index with response dictionary if it worked, we then just check if everything looks good and then loop
 # over the dictionary and norm each returned vector and pack it into a list, this is the list that we return here.
 # We do some checking before returning for invalid values but the end should be just a list of lists of floats with
-# each list of floats being normalized vectors (values between 0 and 1) so we just get a list of semantically searchable numbers
+# each list of floats being normalized vectors (length 1) so we just get a list of semantically searchable numbers
 def embed_texts(texts: list[str], expected_dim: int | None = None) -> list[list[float]]:
     """Embed texts, requiring one valid vector per input and consistent dimensions."""
     if not texts:
@@ -188,7 +188,7 @@ def embed_texts(texts: list[str], expected_dim: int | None = None) -> list[list[
 # and assesses their closeness not to the semantic search but the query so we can order results for relevance to the question
 # and not get random results that just match the meaning closely, this hugely improves accuracy in retrieval of complex
 # information generated over multiple chunks, doesnt do much for facts but for our conversation context with mails it works wonders
-# on long conversations for example schedules that get changed over a long thread
+# on long conversations for example schedules that get changed over a long thread so we actually get the changed and not the original schedule
 def rerank_texts(
     query: str, documents: list[str], model: str
 ) -> list[tuple[int, float]]:
@@ -227,6 +227,7 @@ def rerank_texts(
 # Its just a bunch of checks to catch malformed, wrong or otherwise damaged answers
 # Relevant here is the startswith lines because that is a mapping, in the system prompt the model is told to answer with
 # this quoting style (this is why models can do broken toolcalls which is less of an issue nowadays but very much is for us as this isnt deterministic at all)
+# We also have handling in code to detect hallucinated and malformed source citations
 # This lets us identify sources and we should choose something that renders nicely in markdown for example and also doesnt appear in the sources or other datastrings
 # then we return the actual text answer, there is not much to do there, a string is the native output of a LLM and also all sources
 # This lets us connect answers to mail context and do things like linking ect
@@ -525,6 +526,9 @@ class IngestStats:
     embedded: int = 0
 
 
+# this is the whole ingestion workflow, connecting to the database, comapring to already hashed messages ect
+# to not do the same work twice, then we parse the messages and put them in our database and update everything thats related
+# most of this is just putting things in the database and retrieving it and lastly return the action stats (actually a nice addon :3)
 def ingest_messages(
     connection: sqlite3.Connection, messages: Iterable[ParsedMessage]
 ) -> IngestStats:
@@ -619,6 +623,9 @@ def rank_chunks(
     )
 
 
+# creating the actual request to send to the llm with our system prompt and all the data we might want
+# this is a chat pass so we let the embedding search, then we get a return in context and this here is sending that context
+# to the llm to get an aswer that is (hopefully) relevant
 def chat_answer(question: str, chunks: list[dict]) -> tuple[str | None, list[int]]:
     context = "\n\n".join(
         f"[{number}]\nSubject: {chunk['subject']}\nFrom: {chunk['from_addr']}\n"
@@ -650,6 +657,10 @@ def chat_answer(question: str, chunks: list[dict]) -> tuple[str | None, list[int
     return parse_model_answer(content, len(chunks))
 
 
+# this is the actual loop of how an aswer gets generated. we get a query, search the database via semantic search with the embedding
+# then we use the sources from our database to craft our message and call chat_answer to get our response to the query
+# (notice we only use the llm for answering, it reads the query after the embedding, thats why reranking is important, an llm
+# can rank context too but this is magnitures less resource and time intensive)
 def answer_once(connection: sqlite3.Connection, question: str) -> str:
     if (
         connection.execute(
@@ -717,6 +728,11 @@ def answer_once(connection: sqlite3.Connection, question: str) -> str:
     return "\n".join(lines)
 
 
+# this is just alot of cli arguments  to actually use this script, the descriptions should suffice there.
+# then its alot of error handling for the args again which is nearly the entire function. on a high level this is just
+# a decision whether we run the program in ingest or answer mode. We cant ingest and answer (and chat) at the same time because with a local
+# endpoint this would make the pipeline parallel and we would need to handle multiple slots, context caching, database locking and all the other
+# fun stuff, this is not that difficult and probably needed unless we deploy the same models twice (which is a waste)
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Read-only mail question answering over .eml files and SQLite."
